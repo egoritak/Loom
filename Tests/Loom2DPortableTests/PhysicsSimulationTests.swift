@@ -683,6 +683,55 @@ final class PhysicsSimulationTests: XCTestCase {
         }
     }
 
+    func testOverlappingTileLoopsProgressWhenCachedPhasesCompeteForSpace() throws {
+        let data = (Array(repeating: "1", count: 16) + Array(repeating: "1,3", count: 48) + Array(repeating: "3", count: 16)).joined(separator: ",")
+        let host = try Host("""
+        import p2d
+        pixels atlas(palette: ["r": "#ff0000", "b": "#0000ff"], size: [3, 1], data: "rbr")
+        tilemap level(tiled: \"\"\"
+        {"width":128,"height":1,"tilewidth":1,"tileheight":1,
+         "tilesets":[{"firstgid":1,"image":"atlas","columns":3,"tilecount":3,
+            "tiles":[{"id":0,"animation":[{"tileid":0,"duration":50},{"tileid":1,"duration":50},{"tileid":0,"duration":100}]},
+                     {"id":2,"animation":[{"tileid":0,"duration":150},{"tileid":1,"duration":50}]}]}],
+         "layers":[{"type":"tilelayer","data":[\(data)]}]}
+        \"\"\")
+        Physics(bounds: false, timeScale: 3) { Tilemap("level").id("map") }.frame(width: 160, height: 100)
+        """, roundTrip: true)
+        let element = try XCTUnwrap(host.element(withId: "map"))
+        let area = LoomPixelRect(x: 0, y: 0, width: 2, height: 1)
+        let red = Array(repeating: "RR", count: 8)
+        let first = ["BB"] + Array(repeating: "BR", count: 6) + ["RR"]
+        let second = ["RR"] + Array(repeating: "RB", count: 6) + ["BB"]
+        let cycle = [red, first, red, second]
+        for side in [16, 1024, 2048] {
+            let frames = LoomTilemapPicture.Frames<String>()
+            var shown = Array(repeating: "", count: 8)
+            var seen: Set<[String]> = []
+            var draws = 0
+            for tick in 0...32 {
+                if tick > 0 { host.run(1.0 / 60) }
+                let map = try XCTUnwrap(host.physics.tilemap(of: element))
+                let parts = map.chunks.map { LoomTilemapPicture.Part(chunk: $0.index, area: area, width: side, height: side) }
+                let start = draws
+                _ = frames.update(map, parts: parts, loaded: 1, immediate: tick == 0) { _ in true } render: { picture, index in
+                    draws += 1
+                    let atlas = picture.atlases.first?.pixels()
+                    guard let pixels = picture.pixels(of: picture.chunks[index], area, width: 2, height: 1, atlases: [atlas]) else { return "" }
+                    return [0, 4].map { pixels.bytes[$0] == 255 ? "R" : "B" }.joined()
+                } exchange: { index, image, _ in
+                    defer { shown[index] = image }
+                    return shown[index]
+                }
+                if tick > 0 { XCTAssertLessThanOrEqual(draws - start, 6) }
+                if side == 16, tick >= 4 { XCTAssertEqual(shown, cycle[tick % 4]) }
+                if tick > 16 { seen.insert(shown) }
+            }
+            if side == 16 { XCTAssertEqual(draws, 22) }
+            XCTAssertTrue(seen.contains(first) && seen.contains(second), "part size \(side)")
+            XCTAssertTrue(seen.isSubset(of: Set(cycle)))
+        }
+    }
+
     func testEditsOutsideAShortLayerDoNotSubscribeToTileAnimations() throws {
         let host = try Host("""
         import p2d

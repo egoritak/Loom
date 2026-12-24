@@ -18,21 +18,25 @@ extension LoomTilemapPicture {
         private var target: Int?
         private var indices: [Int] = []
         private var images: [Image] = []
-        private var cached: [(time: Int, images: [Image])] = []
-        private var capacity = 0
+        private let pixelLimit = 8 << 20
+        private var pixels = 0
+        private var cached: [(time: Int, indices: [Int], images: [Image], pixels: Int)] = []
 
         public init() {}
 
-        private func spareFrames() -> Int {
+        private var canDefer: Bool {
+            pixels > 0 && cached.count < 8 && cached.reduce(pixels, { $0 + $1.pixels }) <= pixelLimit
+        }
+
+        private func cacheCost() -> Int {
             guard indices.count > chunkDrawsPerFrame else { return 0 }
-            let limit = 8 << 20
             var pixels = 0
             for index in indices {
                 let part = parts[index]
-                guard part.width > 0, part.height > 0, part.height <= (limit - pixels) / part.width else { return 0 }
+                guard part.width > 0, part.height > 0, part.height <= (pixelLimit - pixels) / part.width else { return 0 }
                 pixels += part.width * part.height
             }
-            return min(8, limit / pixels)
+            return pixels
         }
 
         private func differences(_ map: LoomTilemapPicture, since time: Int) -> [Int] {
@@ -45,8 +49,9 @@ extension LoomTilemapPicture {
         }
 
         private func remember(_ time: Int) {
-            if cached.count == capacity { cached.removeFirst() }
-            cached.append((time, images))
+            guard pixels > 0 else { return }
+            while !canDefer { cached.removeFirst() }
+            cached.append((time, indices, images, pixels))
             images = []
         }
 
@@ -54,7 +59,7 @@ extension LoomTilemapPicture {
             for (offset, index) in indices.enumerated() {
                 images[offset] = exchange(index, images[offset], current)
             }
-            if capacity > 0, let shown { remember(shown) } else { images.removeAll() }
+            if pixels > 0, let shown { remember(shown) } else { images.removeAll() }
             shown = time
         }
 
@@ -74,11 +79,9 @@ extension LoomTilemapPicture {
                     shown = map.frameTime
                     return true
                 }
-                if work != indices {
-                    indices = work
-                    cached.removeAll()
-                    capacity = spareFrames()
-                } else if let hit = cached.lastIndex(where: { differences(map, since: $0.time).isEmpty }) {
+                indices = work
+                pixels = cacheCost()
+                if let hit = cached.lastIndex(where: { $0.indices == work && differences(map, since: $0.time).isEmpty }) {
                     images = cached.remove(at: hit).images
                     publish(map.frameTime, current: true, exchange: exchange)
                     return true
@@ -92,7 +95,7 @@ extension LoomTilemapPicture {
             guard images.count == indices.count else { return false }
             target = nil
             let current = differences(map, since: snapshot.frameTime).isEmpty
-            if !current, capacity > 0, let shown, differences(map, since: shown).isEmpty {
+            if !current, canDefer, let shown, differences(map, since: shown).isEmpty {
                 remember(snapshot.frameTime)
                 return true
             }
