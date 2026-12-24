@@ -74,11 +74,13 @@ public struct LoomTilemapPicture {
     public let chunkWidth: Int
     public let chunkHeight: Int
     private let map: LoomTilemap
+    private let frameTime: Int
     private let draw: Set<String>?
     private let columns: Int
 
     init(_ t: LoomGameRules2D.Tilemap, visible: CGRect, arts: [String: LoomPixelArt]) {
         let layout = t.layout, columns = layout.columns
+        frameTime = t.frameTime
         (map, draw, self.columns) = (t.map, t.draw, columns)
         (chunkWidth, chunkHeight) = (P2TileLayout.chunkTiles * t.map.tileWidth, P2TileLayout.chunkTiles * t.map.tileHeight)
         atlases = zip(t.atlasKeys, t.map.tilesets).map { LoomGameAtlas(key: $0, image: $1.image, art: arts[$0]) }
@@ -100,7 +102,7 @@ public struct LoomTilemapPicture {
             for y in top..<max(top, min(top + n, layer.height)) {
                 for x in left..<max(left, min(left + n, layer.width)) {
                     let gid = layer.gids[y * layer.width + x]
-                    guard gid != 0, let (k, local) = map.tileset(for: gid), atlases.indices.contains(k), let atlas = atlases[k] else { continue }
+                    guard gid != 0, let (k, local) = map.imageTile(for: gid, at: frameTime), atlases.indices.contains(k), let atlas = atlases[k] else { continue }
                     let tiles = map.tilesets[k], source = tiles.sourceRect(local: local)
                     guard P2Atlas.contains(source, width: atlas.width, height: atlas.height) else { continue }
                     sheet.draw(atlas, LoomPixelRect(x: source.x, y: source.y, width: source.width, height: source.height),

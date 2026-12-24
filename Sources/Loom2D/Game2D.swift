@@ -33,6 +33,7 @@ final class LoomTilemapLayers: P2GameDrawing {
     var chunks: [Int: Chunk] = [:]
     var visible = SIMD4<Int32>(0, 0, -1, -1)
     var pendingChunks = false
+    var resumeChunk = 0
     var change = 0
 
     init() {
@@ -214,6 +215,8 @@ extension LoomPhysicsPlugin {
         let layout = t.layout, columns = layout.columns
         guard let layers = t.layers, let range = layout.chunks(in: visibleRect()) else { return }
         guard range != layers.visible || layers.pendingChunks || layers.change != t.lastChange else { return }
+        let resume = range == layers.visible ? layers.resumeChunk : 0
+        layers.resumeChunk = 0
         layers.visible = range
         layers.change = t.lastChange
         layers.pendingChunks = false
@@ -226,11 +229,12 @@ extension LoomPhysicsPlugin {
                     let k = cy * columns + cx
                     var chunk = layers.chunks[k] ?? LoomTilemapLayers.Chunk(layer: makeChunkLayer(layout.chunkFrame(cx, cy)))
                     if chunk.change != t.changes[k] {
-                        if draws < LoomGame2D.chunkDrawsPerFrame {
+                        if k >= resume && draws < LoomGame2D.chunkDrawsPerFrame {
                             chunk.layer.contents = renderChunk(t, cx, cy)
                             chunk.change = t.changes[k]
                             draws += 1
                         } else {
+                            if k >= resume && layers.resumeChunk == 0 { layers.resumeChunk = k }
                             layers.pendingChunks = true
                         }
                     }
@@ -300,7 +304,7 @@ extension LoomPhysicsPlugin {
                     let x = cx * n + tx
                     guard x < layer.width else { break }
                     let gid = layer.gids[y * layer.width + x]
-                    guard gid != 0, let (k, local) = t.map.tileset(for: gid) else { continue }
+                    guard gid != 0, let (k, local) = t.map.imageTile(for: gid, at: t.frameTime) else { continue }
                     let ts = t.map.tilesets[k]
                     guard k < t.atlasKeys.count, let img = crop(t.atlasKeys[k], ts, local) else { continue }
                     let rect = CGRect(x: tx * tw, y: h - (ty + 1) * th, width: ts.tileWidth, height: ts.tileHeight)

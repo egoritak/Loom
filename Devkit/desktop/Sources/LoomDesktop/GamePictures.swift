@@ -56,6 +56,7 @@ final class GamePictures {
     private let images: Images
     private var rasters: [Key: Raster] = [:]
     private var atlases: [String: LoomGamePixels] = [:]
+    private var resume: [ObjectIdentifier: (turn: Int, part: Int)] = [:]
     private var isDrawn = false
     private(set) var drawn = 0
 
@@ -74,6 +75,7 @@ final class GamePictures {
 
     func finish(turn: Int) {
         defer { isDrawn = false }
+        if !resume.isEmpty { resume = resume.filter { $0.value.turn == turn } }
         guard isDrawn else {
             rasters.removeAll()
             atlases.removeAll()
@@ -111,21 +113,24 @@ final class GamePictures {
 
     private func paint(_ map: LoomTilemapPicture, _ id: ObjectIdentifier, _ canvas: Canvas, turn: Int, visible: Area) -> Bool {
         isDrawn = true
-        var left = LoomTilemapPicture.chunkDrawsPerFrame, isDone = true
+        let start = resume.removeValue(forKey: id)?.part ?? 0
+        var left = LoomTilemapPicture.chunkDrawsPerFrame, isDone = true, index = 0
         let sheets = map.atlases.map(pixels), loaded = sheets.count { $0 != nil }
         for chunk in map.chunks {
             for (part, rect) in parts(of: chunk, map, canvas) {
                 guard let place = place(rect, canvas, visible: visible) else { continue }
+                defer { index += 1 }
                 let key = Key.tiles(map: id, chunk: chunk.index, part: part), known = rasters[key], raster = known ?? Raster()
                 if known == nil || raster.tiles != (chunk.change, loaded) || (raster.width, raster.height) != (place.width, place.height) {
                     let rests = raster.tiles != (chunk.change, loaded) || raster.asked == (place.width, place.height)
                     raster.asked = (place.width, place.height)
-                    if known == nil || GlassHost.capturing || rests && left > 0 {
+                    if known == nil || GlassHost.capturing || rests && index >= start && left > 0 {
                         left -= 1
                         drawn += 1
                         raster.show(map.pixels(of: chunk, part, width: place.width, height: place.height, atlases: sheets), width: place.width, height: place.height)
                         raster.tiles = (chunk.change, loaded)
                     } else {
+                        if rests, index >= start, resume[id] == nil { resume[id] = (turn, index) }
                         isDone = false
                     }
                 }

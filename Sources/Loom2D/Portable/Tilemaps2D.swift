@@ -54,6 +54,7 @@ extension LoomPhysicsSimulation {
         let friction = P2Spec.float(r["friction"], 0.6, 0...10)
         let geometry = scale != t.scale || origin != t.origin || collide != t.collide || category != t.category || mask != t.mask || friction != t.friction
         let redraw = scale != t.scale || draw != t.draw
+        let reindex = t.spec == .null || draw != t.draw
         t.spec = .record(r)
         t.scale = scale
         t.draw = draw
@@ -66,6 +67,7 @@ extension LoomPhysicsSimulation {
             for k in t.dirty.indices { t.dirty[k] = true }
             t.anyDirty = true
         }
+        if reindex { t.indexAnimations(at: game.tileMilliseconds) }
         if redraw { t.changed() }
         game.tilemaps[i] = t
         rebuildTileColliders(i)
@@ -144,9 +146,15 @@ extension LoomPhysicsSimulation {
     func setTile(_ p: CGPoint, gid: UInt32, layer: String?) {
         guard let hit = tilemapAt(p, layer: layer) else { return }
         let i = hit.index
-        guard game.tilemaps[i].map.layers[hit.layer].gid(hit.x, hit.y) != gid else { return }
+        let old = game.tilemaps[i].map.layers[hit.layer].gid(hit.x, hit.y)
+        guard old != gid else { return }
         let k = game.tilemaps[i].layout.chunk(ofTile: hit.x, hit.y)
         guard game.tilemaps[i].dirty.indices.contains(k) else { return }
+        if game.tilemaps[i].draws(game.tilemaps[i].map.layers[hit.layer]) {
+            game.tilemaps[i].untrack(old, chunk: k)
+            if game.tilemaps[i].tracks.isEmpty { game.tilemaps[i].frameTime = game.tileMilliseconds }
+            game.tilemaps[i].track(gid, chunk: k)
+        }
         game.tilemaps[i].map.setGid(layer: hit.layer, x: hit.x, y: hit.y, gid: gid)
         game.tilemaps[i].dirty[k] = true
         game.tilemaps[i].anyDirty = true

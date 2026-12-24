@@ -42,6 +42,7 @@ public struct LoomTileset: Equatable {
     public var columns: Int, tileCount: Int
     public var margin: Int, spacing: Int
     public var tiles: [UInt32: LoomTileInfo]
+    public internal(set) var animations: [UInt32: LoomTileAnimation] = [:]
 
     public init(firstGid: UInt32 = 1, image: String, imageWidth: Int = 0, imageHeight: Int = 0, tileWidth: Int, tileHeight: Int, columns: Int, tileCount: Int, margin: Int = 0, spacing: Int = 0, tiles: [UInt32: LoomTileInfo] = [:]) {
         self.firstGid = firstGid

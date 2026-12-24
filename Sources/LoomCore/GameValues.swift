@@ -58,6 +58,18 @@ public enum LoomGameValues {
                            .list(info.shapes.map { .list($0.points.flatMap { [.double(Double($0.x)), .double(Double($0.y))] }) })])
                 })),
             ]
+            if !ts.animations.isEmpty {
+                pairs.append(("animations", .list(ts.animations.sorted(by: { $0.key < $1.key }).map { id, animation in
+                    var values: [Value] = [.int(Int(id))]
+                    var start = 0
+                    for frame in animation.frames {
+                        values.append(.int(Int(frame.tile)))
+                        values.append(.int(frame.end - start))
+                        start = frame.end
+                    }
+                    return .list(values)
+                })))
+            }
             if let art = pixels[ts.image] { pairs.append(("pixels", art)) }
             return .record(LoomRecord(pairs: pairs))
         }
@@ -89,6 +101,7 @@ public enum LoomGameValues {
         guard w > 0, h > 0, w * h <= LoomTilemap.maxCells else { return nil }
         var pixelArt: [String: LoomPixelArt] = [:]
         var tilesets: [LoomTileset] = []
+        var remainingFrames = LoomTileAnimation.mapFrameLimit
         for t in (r["tilesets"]?.asList ?? []).prefix(LoomTilemap.maxTilesets) {
             guard case let .record(ts) = t else { continue }
             var tiles: [UInt32: LoomTileInfo] = [:]
@@ -110,11 +123,34 @@ public enum LoomGameValues {
             }
             let image = string(ts["image"])
             if let art = pixels(ts["pixels"]) { pixelArt[image] = art }
-            tilesets.append(LoomTileset(firstGid: UInt32(int(ts["first"], 1, 1...(1 << 28))), image: image,
-                                        imageWidth: int(ts["iw"], 0, 0...16384), imageHeight: int(ts["ih"], 0, 0...16384),
-                                        tileWidth: int(ts["tw"], tw, 1...1024), tileHeight: int(ts["th"], th, 1...1024),
-                                        columns: int(ts["cols"], 1, 1...4096), tileCount: int(ts["count"], 0, 0...(1 << 24)),
-                                        margin: int(ts["margin"], 0, 0...1024), spacing: int(ts["spacing"], 0, 0...1024), tiles: tiles))
+            let imageLimit = ts["animations"] == nil ? 16_384 : 65_536
+            var set = LoomTileset(firstGid: UInt32(int(ts["first"], 1, 1...(1 << 28))), image: image,
+                                  imageWidth: int(ts["iw"], 0, 0...imageLimit), imageHeight: int(ts["ih"], 0, 0...imageLimit),
+                                  tileWidth: int(ts["tw"], tw, 1...1024), tileHeight: int(ts["th"], th, 1...1024),
+                                  columns: int(ts["cols"], 1, 1...4096), tileCount: int(ts["count"], 0, 0...(1 << 24)),
+                                  margin: int(ts["margin"], 0, 0...1024), spacing: int(ts["spacing"], 0, 0...1024), tiles: tiles)
+            if let animations = ts["animations"] {
+                guard let entries = animations.asList, !entries.isEmpty, entries.count <= remainingFrames else { return nil }
+                let geometry = ["first": Int(set.firstGid), "count": set.tileCount, "cols": set.columns,
+                                "tw": set.tileWidth, "th": set.tileHeight, "iw": set.imageWidth, "ih": set.imageHeight,
+                                "margin": set.margin, "spacing": set.spacing]
+                for (name, expected) in geometry where ts[name] != nil {
+                    guard case let .int(actual)? = ts[name], actual == expected else { return nil }
+                }
+                for entry in entries {
+                    guard let fields = entry.asList, fields.count % 2 == 1, case let .int(id) = fields[0] else { return nil }
+                    do {
+                        let animation = try LoomTileAnimation(count: fields.count / 2, remaining: &remainingFrames) { i in
+                            guard case let .int(tile) = fields[2 * i + 1], case let .int(duration) = fields[2 * i + 2] else {
+                                throw LoomTilemapError("invalid animation frame")
+                            }
+                            return (tile, duration)
+                        }
+                        try set.addAnimation(animation, for: id)
+                    } catch { return nil }
+                }
+            }
+            tilesets.append(set)
         }
         var layers: [LoomTileLayer] = []
         var cells = 0

@@ -70,6 +70,7 @@ struct LoomTiledParser {
     var objects: [LoomMapObject] = []
     var objectAnchors: [Int: SIMD2<Float>] = [:]
     var totalCells = 0
+    var remainingFrames = LoomTileAnimation.mapFrameLimit
 
     mutating func parseMap(_ map: Object) throws -> LoomTilemap {
         let orientation = try Self.string(map, "orientation") ?? "orthogonal"
@@ -174,8 +175,12 @@ struct LoomTiledParser {
     }
 
     mutating func tileset(_ object: Object, firstGid: Int, path: String?) throws -> LoomTileset {
+        let entries = try Self.array(object, "tiles") ?? []
+        guard entries.count <= LoomTiled.maxTileEntries else { throw LoomTilemapError("tileset has more than \(LoomTiled.maxTileEntries) tile entries") }
+        let strict = resources != nil || entries.contains { ($0 as? Object)?["animation"] != nil }
+        if strict && resources == nil { _ = try Self.requiredInt(object, "firstgid", 1...Int(LoomTilemap.gidMask), strict: true) }
         func field(_ key: String, _ range: ClosedRange<Int>) throws -> Int? {
-            try Self.int(object, key, range, strict: resources != nil)
+            try Self.int(object, key, range, strict: strict)
         }
 
         let width = try field("tilewidth", 1...LoomTiled.maxPixelSize) ?? tileWidth
@@ -194,25 +199,32 @@ struct LoomTiledParser {
         let tileCount = try field("tilecount", 0...LoomTilemap.maxCells) ?? columns * fittedRows
         guard tileCount <= LoomTilemap.maxCells, firstGid + tileCount <= Int(LoomTilemap.gidMask) + 1 else { throw LoomTilemapError("tileset at firstgid \(firstGid) has too many tiles") }
 
-        var tiles: [UInt32: LoomTileInfo] = [:]
-        let entries = try Self.array(object, "tiles") ?? []
-        guard entries.count <= LoomTiled.maxTileEntries else { throw LoomTilemapError("tileset has more than \(LoomTiled.maxTileEntries) tile entries") }
+        var result = LoomTileset(firstGid: UInt32(firstGid), image: image, imageWidth: imageWidth, imageHeight: imageHeight, tileWidth: width, tileHeight: height, columns: columns, tileCount: tileCount, margin: margin, spacing: spacing)
         var seenIDs: Set<Int> = []
         for entry in entries {
             guard let tile = entry as? Object else { throw LoomTilemapError("tile entry must be an object") }
-            let id = try Self.requiredInt(tile, "id", 0...LoomTilemap.maxCells, strict: resources != nil)
-            if resources != nil {
+            let id = try Self.requiredInt(tile, "id", 0...LoomTilemap.maxCells, strict: strict)
+            if strict {
                 guard firstGid + id <= Int(LoomTilemap.gidMask) else { throw LoomTilemapError("tile id \(id) exceeds the gid range") }
                 guard seenIDs.insert(id).inserted else { throw LoomTilemapError("duplicate tile id \(id)") }
                 guard tile["image"] == nil else { throw LoomTilemapError("per-tile images are not supported; use an atlas") }
             }
             guard tileCount == 0 || id < tileCount else { throw LoomTilemapError("tile id \(id) is outside the tileset (\(tileCount) tiles)") }
             if let info = try Self.tileInfo(tile, tileWidth: width, tileHeight: height) {
-                tiles[UInt32(id)] = info
+                result.tiles[UInt32(id)] = info
+            }
+            if let raw = tile["animation"] {
+                guard let frames = raw as? [Any] else { throw LoomTilemapError("animation must be an array") }
+                let animation = try LoomTileAnimation(count: frames.count, remaining: &remainingFrames) { i in
+                    guard let frame = frames[i] as? Object else { throw LoomTilemapError("animation frame must be an object") }
+                    return (try Self.requiredInt(frame, "tileid", 0...LoomTilemap.maxCells, strict: true),
+                            try Self.requiredInt(frame, "duration", 1...Int(Int32.max), strict: true))
+                }
+                try result.addAnimation(animation, for: id)
             }
         }
         objectAnchors[firstGid] = try Self.objectAnchor(object)
-        return LoomTileset(firstGid: UInt32(firstGid), image: image, imageWidth: imageWidth, imageHeight: imageHeight, tileWidth: width, tileHeight: height, columns: columns, tileCount: tileCount, margin: margin, spacing: spacing, tiles: tiles)
+        return result
     }
 
     static func tileInfo(_ tile: Object, tileWidth: Int, tileHeight: Int) throws -> LoomTileInfo? {

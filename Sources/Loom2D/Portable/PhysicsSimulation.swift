@@ -719,6 +719,11 @@ public class LoomPhysicsSimulation {
             }
             collectPhysicsNotes(&notes)
         }
+        if steps > 0 {
+            for i in game.tilemaps.indices where !game.tilemaps[i].tracks.isEmpty {
+                game.tilemaps[i].advanceTiles(to: game.tileMilliseconds)
+            }
+        }
         stats.drawableWaitMs = 0
         notes.append(contentsOf: advanceExtras(scaled).prefix(max(0, Self.maxEventsPerFrame - notes.count)))
         let sleeping = world.isSleeping && mouseJoint < 0 && driveCount == 0 && steerCount == 0 && !hasExtras

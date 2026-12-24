@@ -37,6 +37,8 @@ class LoomGameRules2D {
         var dirty: [Bool] = []
         var anyDirty = true
         var changes: [Int] = []
+        var tracks: [UInt32: Track] = [:]
+        var frameTime = 0
         private(set) var lastChange = 0
         var triggers: [String] = []
         var blocked: [UInt8]?
@@ -83,6 +85,7 @@ class LoomGameRules2D {
 
     var wantsClock: Bool {
         !controllers.isEmpty || fixedTicking || sprites.contains(where: Self.animates) || (camera != nil && !rig.settled)
+            || (clock.timeScale > 0 && tilemaps.contains { !$0.tracks.isEmpty })
     }
 
     private static func animates(_ sprite: Sprite) -> Bool {

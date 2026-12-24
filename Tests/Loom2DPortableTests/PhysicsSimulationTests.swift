@@ -27,11 +27,12 @@ final class PhysicsSimulationTests: XCTestCase {
         var runtime: LoomRuntime { session.runtime }
         var physics: LoomPhysicsSimulation { physicsSimulation! }
 
-        init(_ source: String, trust: LoomTrust = .app, budget: LoomEffectBudget? = nil) throws {
+        init(_ source: String, trust: LoomTrust = .app, budget: LoomEffectBudget? = nil, roundTrip: Bool = false) throws {
             Loom2D.registerFunctions()
             self.trust = trust
             effectBudget = budget
-            session = LoomLayoutSession(document: try LoomCompiler.compile(source), measurer: Measurer(), libraries: .standard, trust: trust)
+            let document = try LoomCompiler.compile(source)
+            session = LoomLayoutSession(document: roundTrip ? try Document(data: document.encoded()) : document, measurer: Measurer(), libraries: .standard, trust: trust)
             runtime.delegate = self
             physics.uptimeNanoseconds = { 0 }
             runtime.activateSources()
@@ -566,6 +567,101 @@ final class PhysicsSimulationTests: XCTestCase {
         XCTAssertEqual(try chunks(), [1, 2, 3])
         host.set("x", .int(5000))
         XCTAssertEqual(try chunks(), [])
+    }
+
+    func testTiledFramesFollowGameTimeWithoutChangingTileIdentity() throws {
+        let host = try Host("""
+        import p2d
+        state frozen = false
+        pixels lamp(palette: ["r": "#ff0000", "g": "#00ff00", "b": "#0000ff"], size: [10, 4], data: ".......... .bb.rg.gb. .bb.rg.gb. ..........")
+        tilemap board(tiled: \"\"\"
+        {"width":17,"height":2,"tilewidth":2,"tileheight":2,"orientation":"orthogonal",
+         "tilesets":[{"firstgid":1,"image":"lamp","columns":3,"tilecount":3,"margin":1,"spacing":1},
+                     {"firstgid":9,"image":"lamp","columns":3,"tilecount":3,"margin":1,"spacing":1,"imagewidth":10,"imageheight":4,
+                      "tiles":[{"id":0,"type":"solid","animation":[{"tileid":1,"duration":100},{"tileid":2,"duration":250}]},
+                               {"id":1,"animation":[{"tileid":0,"duration":50}]}]}],
+         "layers":[{"type":"tilelayer","name":"ground","data":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,9,2147483657,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1]}]}
+        \"\"\")
+        Physics(bounds: false, paused: frozen) { Tilemap("board", scale: 5).id("map") }.frame(width: 200, height: 100)
+        """, roundTrip: true)
+        let physics = host.physics, element = try XCTUnwrap(host.element(withId: "map"))
+        func picture() throws -> LoomTilemapPicture { try XCTUnwrap(physics.tilemap(of: element)) }
+        func row(_ map: LoomTilemapPicture) throws -> [UInt8] {
+            let part = LoomPixelRect(x: 0, y: 2, width: 4, height: 1)
+            return try XCTUnwrap(map.pixels(of: try XCTUnwrap(map.chunks.first), part, width: 4, height: 1, atlases: map.atlases.map { $0.pixels() })).bytes
+        }
+        let r: [UInt8] = [255, 0, 0, 255], g: [UInt8] = [0, 255, 0, 255], b: [UInt8] = [0, 0, 255, 255]
+        let first = try picture()
+        XCTAssertFalse(host.frames.isEmpty)
+        XCTAssertEqual(try row(first), r + g + g + r)
+        host.run(5.0 / 60)
+        XCTAssertEqual(try picture().chunks.map(\.change), first.chunks.map(\.change))
+        host.run(1.0 / 60)
+        let second = try picture()
+        XCTAssertEqual(try row(second), g + b + b + g)
+        XCTAssertEqual(try row(first), r + g + g + r)
+        XCTAssertNotEqual(second.chunks[0].change, first.chunks[0].change)
+        XCTAssertEqual(second.chunks[1].change, first.chunks[1].change)
+        XCTAssertEqual(physics.query("p2d.tile", [.int(15), .int(15)]), .int(9))
+        guard case let .record(ray) = physics.query("p2d.raycast", [.int(5), .int(0), .int(5), .int(30)]) else { return XCTFail("no hit") }
+        XCTAssertEqual(try XCTUnwrap(ray["y"]?.asDouble), 10, accuracy: 0.5)
+        host.set("frozen", .bool(true))
+        host.run(0.3)
+        XCTAssertTrue(host.frames.isEmpty)
+        host.set("frozen", .bool(false))
+        host.run(14.0 / 60)
+        XCTAssertEqual(try picture().chunks.map(\.change), second.chunks.map(\.change))
+        host.run(1.0 / 60)
+        XCTAssertEqual(try row(picture()), r + g + g + r)
+        physics.perform("p2d.setTile", [.int(5), .int(15), .int(10)])
+        host.run(0.1)
+        XCTAssertEqual(try row(picture()), b + b + b + g)
+        physics.perform("p2d.setTile", [.int(15), .int(15), .int(10)])
+        host.run(1.0 / 60)
+        XCTAssertTrue(host.frames.isEmpty)
+        XCTAssertEqual(try row(picture()), b + b + b + b)
+        physics.perform("p2d.setTile", [.int(5), .int(15), .int(9)])
+        XCTAssertFalse(host.frames.isEmpty)
+        XCTAssertEqual(try row(picture()), g + b + b + b)
+    }
+
+    func testOnlyDrawnChangingTilesKeepAnIdleMapTicking() throws {
+        let host = try Host("""
+        import p2d
+        state shown = true
+        state moving = false
+        state speed = 1
+        pixels atlas(palette: ["r": "#ff0000", "g": "#00ff00"], size: [2, 1], data: "rg")
+        tilemap level(tiled: \"\"\"
+        {"width":1,"height":1,"tilewidth":1,"tileheight":1,
+         "tilesets":[{"firstgid":1,"image":"atlas","columns":2,"tilecount":2,"tiles":[
+           {"id":0,"animation":[{"tileid":1,"duration":100},{"tileid":0,"duration":100}]},
+           {"id":1,"animation":[{"tileid":0,"duration":50},{"tileid":0,"duration":50}]}]}],
+         "layers":[{"type":"tilelayer","name":"still","data":[2]},{"type":"tilelayer","name":"water","data":[1]}]}
+        \"\"\")
+        Physics(bounds: false, timeScale: speed) {
+            if shown { Tilemap("level", draw: moving ? ["water"] : ["still"]).id("map") }
+        }.frame(width: 100, height: 100)
+        """)
+        XCTAssertTrue(host.frames.isEmpty)
+        host.set("moving", .bool(true))
+        XCTAssertFalse(host.frames.isEmpty)
+        host.set("speed", .int(0))
+        host.run(0.1)
+        XCTAssertTrue(host.frames.isEmpty)
+        host.set("speed", .int(2))
+        XCTAssertFalse(host.frames.isEmpty)
+        host.run(0.05)
+        XCTAssertEqual(try XCTUnwrap(host.physics.query("p2d.time", []).asDouble), 0.1, accuracy: 0.0001)
+        host.set("moving", .bool(false))
+        host.run(0.05)
+        XCTAssertTrue(host.frames.isEmpty)
+        host.set("moving", .bool(true))
+        host.set("shown", .bool(false))
+        host.run(0.05)
+        XCTAssertTrue(host.frames.isEmpty)
+        host.set("shown", .bool(true))
+        XCTAssertFalse(host.frames.isEmpty)
     }
 
     func testTilesKeepTheirTurnsOrderAndOpacityAtEverySize() throws {

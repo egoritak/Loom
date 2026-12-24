@@ -167,6 +167,47 @@ final class GameTests: XCTestCase {
         XCTAssertTrue(screen.clock.frames.isEmpty)
     }
 
+    func testATiledAnimationReusesTheChunkUntilItsImageChanges() throws {
+        let screen = try open(Self.art + """
+        tilemap shore(tiled: \"\"\"
+        {"width":1,"height":1,"tilewidth":2,"tileheight":2,"tilesets":[
+          {"firstgid":1,"image":"tiles","columns":2,"tilecount":2,"tiles":[
+            {"id":0,"animation":[{"tileid":1,"duration":100},{"tileid":1,"duration":100},{"tileid":0,"duration":250}]}]}],
+         "layers":[{"type":"tilelayer","data":[1]}]}
+        \"\"\")
+        \(world("Tilemap(\"shore\", scale: 8)"))
+        """)
+        let pictures = try XCTUnwrap(screen.gamePictures)
+        XCTAssertEqual(pictures.drawn, 1)
+        run(screen, 0.15)
+        XCTAssertEqual(pictures.drawn, 1)
+        run(screen, 0.15)
+        XCTAssertEqual(pictures.drawn, 2)
+        run(screen, 0.2)
+        XCTAssertEqual(pictures.drawn, 3)
+        XCTAssertEqual(pictures.count, 1)
+        screen.physicsSimulation?.perform("p2d.setTile", [.int(5), .int(5), .int(2)])
+        run(screen, 0.4)
+        XCTAssertEqual(pictures.drawn, 4)
+        XCTAssertTrue(screen.clock.frames.isEmpty)
+    }
+
+    func testNewChangesDoNotStarveADeferredChunk() throws {
+        let map = "tilemap wide(tileset: \"tiles\", tile: 1, columns: 4, legend: [\"#\": 0], data: \"\(String(repeating: "#", count: 112))\")\n"
+        let screen = try open(Self.art + map + world("Tilemap(\"wide\")"))
+        let pictures = try XCTUnwrap(screen.gamePictures)
+        let physics = try XCTUnwrap(screen.physicsSimulation)
+        XCTAssertEqual(pictures.drawn, 7)
+        for chunk in 0..<7 { physics.perform("p2d.setTile", [.int(16 * chunk), .int(0), .int(3)]) }
+        run(screen, 1.0 / 60)
+        XCTAssertEqual(pictures.drawn, 13)
+        for chunk in 0..<6 { physics.perform("p2d.setTile", [.int(16 * chunk), .int(0), .int(1)]) }
+        run(screen, 1.0 / 60)
+        XCTAssertEqual(pictures.drawn, 14)
+        run(screen, 1.0 / 60)
+        XCTAssertEqual(pictures.drawn, 20)
+    }
+
     func testAPannedMapIsNotDrawnAgain() throws {
         let screen = try open(Self.art + "state x = 80\nstate zoom = 1\n" + world("Tilemap(\"level\", scale: 10.3).id(\"map\")", ", camera: .fixed(at: [x, 60], zoom: zoom)"))
         let pictures = try XCTUnwrap(screen.gamePictures)

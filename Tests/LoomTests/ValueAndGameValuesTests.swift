@@ -72,6 +72,43 @@ final class ValueAndGameValuesTests: XCTestCase {
         XCTAssertEqual(decoded.map.objects.first?.properties["role"], "hero")
     }
 
+    func testAnimationConstantsValidateFramesAndKeepLegacyTileRecords() throws {
+        func decode(_ animations: Value?, metadata: [String: Value] = [:]) -> LoomTilemap? {
+            var tileset: [String: Value] = [
+                "image": .string("shore"), "cols": .int(2), "count": .int(2),
+                "tiles": .list([.list([.int(0), .int(1), .string("exit"), .list([])])])
+            ]
+            for (name, field) in metadata { tileset[name] = field }
+            tileset["animations"] = animations
+            return LoomGameValues.tilemap(.record(["w": .int(1), "h": .int(1), "tilesets": .list([.record(tileset)])]))?.map
+        }
+        let legacy = try XCTUnwrap(decode(nil))
+        let frames = Value.list([.int(0), .int(1), .int(100), .int(0), .int(250)])
+        let animated = try XCTUnwrap(decode(.list([frames])))
+        XCTAssertEqual(legacy.info(for: 1), LoomTileInfo(collision: .solid, trigger: "exit"))
+        XCTAssertEqual(animated.info(for: 1), legacy.info(for: 1))
+        XCTAssertNotEqual(animated, legacy)
+        XCTAssertNil(decode(.list([frames]), metadata: ["cols": .int(0)]))
+        XCTAssertNil(decode(.list([frames]), metadata: ["tw": .double(1.5)]))
+        XCTAssertNil(decode(.list([frames]), metadata: ["ih": .int(-1)]))
+        let wide = Value.list([.list([.int(0), .int(2047), .int(100)])])
+        XCTAssertNotNil(decode(wide, metadata: ["count": .int(2048), "cols": .int(2048), "iw": .int(32768)]))
+        XCTAssertEqual(LoomGameValues.tilemap(LoomGameValues.tilemap(animated))?.map, animated)
+        for value: Value in [.null, .list([frames, frames]), .list([.list([])]), .list([.list([.int(0), .int(1)])])] {
+            XCTAssertNil(decode(value))
+        }
+        for bad: Value in [.bool(true), .int(-1), .double(0.5), .string("1"), .int(.max)] {
+            for index in 0..<3 {
+                var fields: [Value] = [.int(0), .int(1), .int(100)]
+                fields[index] = bad
+                XCTAssertNil(decode(.list([.list(fields)])))
+            }
+        }
+        XCTAssertNil(decode(.list([.list([.int(0), .int(2), .int(100)])])))
+        XCTAssertNil(decode(.list([.list([.int(0), .int(1), .int(0)])])))
+        XCTAssertNil(decode(.list([.list(Array(repeating: .int(1), count: 8195))])))
+    }
+
     func testCustomCollidersFollowTheTileSizeInsideMapCells() {
         func polygon(tileWidth: Int, tileHeight: Int, shape: [SIMD2<Float>]) -> [SIMD2<Float>] {
             let tileset = LoomTileset(image: "tiles.png", tileWidth: tileWidth, tileHeight: tileHeight, columns: 1, tileCount: 1, tiles: [0: LoomTileInfo(collision: .custom, shapes: [LoomTilePolygon(shape)])])

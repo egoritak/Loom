@@ -180,15 +180,28 @@ state next = 3
 state spiked = 0
 state info = ""
 
+pixels torches(palette: ["f": "#ff8041", "y": "#ffd43b", "w": "#fff3b0", "s": "#7d8794", "d": "#c98b4f"], size: [24, 8], data: """
+....f... ..f..... .....f..
+...ff... ...ff... ....ff..
+..fyff.. ...fyf.. ..ffyf..
+..fwyf.. ..fywf.. ..fywf..
+...yy... ...yy... ...yy...
+..ssss.. ..ssss.. ..ssss..
+...dd... ...dd... ...dd...
+...dd... ...dd... ...dd...
+""")
+
 tilemap castle(tiled: """
 {"width": 12, "height": 6, "tilewidth": 8, "tileheight": 8, "orientation": "orthogonal",
  "tilesets": [{"firstgid": 1, "image": "tiles", "imagewidth": 64, "imageheight": 8, "tilewidth": 8, "tileheight": 8, "columns": 8, "tilecount": 8,
    "tiles": [{"id": 7, "properties": [{"name": "collision", "type": "string", "value": "solid"}]},
              {"id": 2, "type": "oneWay"},
-             {"id": 3, "objectgroup": {"objects": [{"x": 0, "y": 0, "polygon": [{"x": 0, "y": 8}, {"x": 8, "y": 0}, {"x": 8, "y": 8}]}]}}]}],
+             {"id": 3, "objectgroup": {"objects": [{"x": 0, "y": 0, "polygon": [{"x": 0, "y": 8}, {"x": 8, "y": 0}, {"x": 8, "y": 8}]}]}}]},
+   {"firstgid": 9, "image": "torches", "imagewidth": 24, "imageheight": 8, "columns": 3, "tilecount": 3,
+    "tiles": [{"id": 0, "animation": [{"tileid": 0, "duration": 180}, {"tileid": 1, "duration": 140}, {"tileid": 2, "duration": 220}]}]}],
  "layers": [{"type": "tilelayer", "name": "walls", "width": 12, "height": 6, "data": [
    8,0,0,0,0,0,0,0,0,0,0,8,
-   8,0,0,0,0,0,0,0,0,0,0,8,
+   8,9,0,0,0,0,0,0,0,0,9,8,
    8,0,0,3,3,3,0,0,0,0,0,8,
    8,0,0,0,0,0,0,0,0,0,4,8,
    8,0,0,0,0,0,0,0,0,4,8,8,
@@ -210,7 +223,7 @@ on tap(x, y) {
 
 VStack(spacing: 12, alignment: .leading) {
     Text("Tilemaps").font(.title)
-    Text("The level is ASCII rows over a pixel-art tileset: grass and dirt merge into a few box colliders per 16×16 chunk, planks are one-way, slopes are polygons and spikes are triggers. Click to dig or build (setTile rebuilds one chunk), or switch to dropping balls. The second map is imported from Tiled JSON: stone walls, a one-way shelf and polygon slopes.").font(.caption).color(.secondary)
+    Text("The level is ASCII rows over a pixel-art tileset: grass and dirt merge into a few box colliders per 16×16 chunk, planks are one-way, slopes are polygons and spikes are triggers. Click to dig or build (setTile rebuilds one chunk), or switch to dropping balls. The second map is imported from Tiled JSON: stone walls, animated torches, a one-way shelf and polygon slopes.").font(.caption).color(.secondary)
     HStack(spacing: 8) {
         Button(dig ? "Click digs" : "Click drops balls") { dig = !dig }.id("tilemap.mode")
         Button("Reset balls") { balls = [0, 1, 2]; p2d.reset() }.id("tilemap.reset")
