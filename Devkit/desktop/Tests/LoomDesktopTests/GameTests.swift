@@ -192,6 +192,28 @@ final class GameTests: XCTestCase {
         XCTAssertTrue(screen.clock.frames.isEmpty)
     }
 
+    func testASevenChunkLoopReusesBothCompletePhases() throws {
+        let data = Array(repeating: "1", count: 112).joined(separator: ",")
+        let screen = try open(Self.art + """
+        tilemap shore(tiled: \"\"\"
+        {"width":112,"height":1,"tilewidth":1,"tileheight":1,"tilesets":[
+          {"firstgid":1,"image":"heroArt","columns":4,"tilecount":4,"tiles":[
+            {"id":0,"animation":[{"tileid":0,"duration":50},{"tileid":1,"duration":50}]}]}],
+         "layers":[{"type":"tilelayer","data":[\(data)]}]}
+        \"\"\")
+        \(world("Tilemap(\"shore\")", ", timeScale: 3"))
+        """)
+        let pictures = try XCTUnwrap(screen.gamePictures)
+        XCTAssertEqual(pictures.drawn, 7)
+        run(screen, 1.0 / 60)
+        XCTAssertEqual(pictures.drawn, 13)
+        run(screen, 1.0 / 60)
+        XCTAssertEqual(pictures.drawn, 14)
+        run(screen, 0.5)
+        XCTAssertEqual(pictures.drawn, 14)
+        XCTAssertEqual(pictures.count, 7)
+    }
+
     func testNewChangesDoNotStarveADeferredChunk() throws {
         let map = "tilemap wide(tileset: \"tiles\", tile: 1, columns: 4, legend: [\"#\": 0], data: \"\(String(repeating: "#", count: 112))\")\n"
         let screen = try open(Self.art + map + world("Tilemap(\"wide\")"))

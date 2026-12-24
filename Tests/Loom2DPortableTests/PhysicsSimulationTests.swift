@@ -625,6 +625,90 @@ final class PhysicsSimulationTests: XCTestCase {
         XCTAssertEqual(try row(picture()), g + b + b + b)
     }
 
+    func testTileFramesPublishCompletePhasesAcrossTheDrawBudget() throws {
+        let red: [UInt8] = [255, 0, 0, 255], blue: [UInt8] = [0, 0, 255, 255]
+        let area = LoomPixelRect(x: 0, y: 0, width: 1, height: 1)
+        for (count, mixed) in [(7, false), (13, false), (24, false), (7, true)] {
+            let data = Array(repeating: mixed ? "1,3" : "1,1", count: 8 * count).joined(separator: ",")
+            let host = try Host("""
+            import p2d
+            pixels atlas(palette: ["r": "#ff0000", "b": "#0000ff", "g": "#00ff00"], size: [3, 1], data: "rbg")
+            tilemap level(tiled: \"\"\"
+            {"width":\(16 * count),"height":1,"tilewidth":1,"tileheight":1,
+             "tilesets":[{"firstgid":1,"image":"atlas","columns":3,"tilecount":3,
+                "tiles":[{"id":0,"animation":[{"tileid":0,"duration":50},{"tileid":1,"duration":50}]},
+                         {"id":2,"animation":[{"tileid":0,"duration":50},{"tileid":1,"duration":50},{"tileid":2,"duration":50}]}]}],
+             "layers":[{"type":"tilelayer","data":[\(data)]}]}
+            \"\"\")
+            Physics(bounds: false, timeScale: 3) { Tilemap("level").id("map") }.frame(width: 400, height: 100)
+            """, roundTrip: true)
+            let element = try XCTUnwrap(host.element(withId: "map"))
+            let frames = LoomTilemapPicture.Frames<[UInt8]>()
+            var shown = Array(repeating: [UInt8](), count: count)
+            var draws = 0
+            func update(loaded: Int = 1, visible: Int? = nil) throws -> Bool {
+                let map = try XCTUnwrap(host.physics.tilemap(of: element))
+                let parts = map.chunks.prefix(visible ?? count).map { LoomTilemapPicture.Part(chunk: $0.index, area: area, width: 1, height: 1) }
+                let start = draws
+                defer { XCTAssertLessThanOrEqual(draws - start, 6) }
+                return frames.update(map, parts: parts, loaded: loaded) { _ in true } render: { snapshot, i in
+                    draws += 1
+                    let atlas = loaded == 0 ? nil : snapshot.atlases.first?.pixels()
+                    return snapshot.pixels(of: snapshot.chunks[i], area, width: 1, height: 1, atlases: [atlas])?.bytes ?? []
+                } exchange: { i, pixels, _ in
+                    defer { shown[i] = pixels }
+                    return shown[i]
+                }
+            }
+            let passes = (count + 5) / 6
+            for pass in 1...passes {
+                XCTAssertEqual(try update(), pass == passes)
+                XCTAssertEqual(Set(shown), [pass == passes ? red : []])
+            }
+            for tick in 1...(mixed ? 30 : 12) {
+                host.run(1.0 / 60)
+                _ = try update()
+                XCTAssertEqual(Set(shown).count, 1)
+                if !mixed || tick > 18 { XCTAssertEqual(shown[0], tick < passes || tick.isMultiple(of: 2) ? red : blue) }
+            }
+            XCTAssertEqual(draws, count * (mixed ? 6 : 2))
+            XCTAssertFalse(try update(loaded: 0))
+            XCTAssertTrue(try update(visible: 6))
+            XCTAssertEqual(Set(shown), [red])
+            XCTAssertFalse(try update())
+            host.physics.perform("p2d.setTile", [.int(0), .int(0), .int(2)])
+            for pass in 1...passes { XCTAssertEqual(try update(), pass == passes) }
+            XCTAssertEqual(shown[0], blue)
+            XCTAssertEqual(Set(shown.dropFirst()), [red])
+        }
+    }
+
+    func testEditsOutsideAShortLayerDoNotSubscribeToTileAnimations() throws {
+        let host = try Host("""
+        import p2d
+        tilemap level(tiled: \"\"\"
+        {"width":2,"height":2,"tilewidth":1,"tileheight":1,
+         "tilesets":[{"firstgid":1,"image":"atlas","columns":2,"tilecount":2,
+            "tiles":[{"id":0,"animation":[{"tileid":1,"duration":100},{"tileid":0,"duration":100}]}]}],
+         "layers":[{"type":"tilelayer","width":1,"height":1,"data":[0]}]}
+        \"\"\")
+        Physics(bounds: false) { Tilemap("level").id("map") }.frame(width: 100, height: 100)
+        """, roundTrip: true)
+        let element = try XCTUnwrap(host.element(withId: "map"))
+        func change() throws -> Int { try XCTUnwrap(host.physics.tilemap(of: element)?.chunks.first).change }
+        let initial = try change()
+        for (x, y) in [(1, 0), (0, 1)] {
+            for gid in [1, 1, 0] {
+                host.physics.perform("p2d.setTile", [.int(x), .int(y), .int(gid)])
+                host.run(0.1)
+                XCTAssertEqual(host.physics.query("p2d.tile", [.int(x), .int(y)]), .int(0))
+                XCTAssertTrue(host.frames.isEmpty)
+                XCTAssertEqual(try change(), initial)
+                XCTAssertEqual(host.pictureChanges, 0)
+            }
+        }
+    }
+
     func testOnlyDrawnChangingTilesKeepAnIdleMapTicking() throws {
         let host = try Host("""
         import p2d

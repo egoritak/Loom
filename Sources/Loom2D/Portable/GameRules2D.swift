@@ -40,6 +40,7 @@ class LoomGameRules2D {
         var tracks: [UInt32: Track] = [:]
         var frameTime = 0
         private(set) var lastChange = 0
+        private(set) var lastEdit = 0
         var triggers: [String] = []
         var blocked: [UInt8]?
         var collisionCodes: LoomTileCodeTable?
@@ -50,9 +51,10 @@ class LoomGameRules2D {
 
         private static var changeCount = 0
 
-        mutating func changed(chunk: Int? = nil) {
+        mutating func changed(chunk: Int? = nil, animation: Bool = false) {
             Self.changeCount += 1
             lastChange = Self.changeCount
+            if !animation { lastEdit = lastChange }
             if let chunk { changes[chunk] = lastChange } else { changes = Array(repeating: lastChange, count: columns * rows) }
         }
     }

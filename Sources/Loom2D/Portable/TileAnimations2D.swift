@@ -50,7 +50,7 @@ extension LoomGameRules2D.Tilemap {
     mutating func advanceTiles(to time: Int) {
         guard !tracks.isEmpty, time != frameTime else { return }
         for track in tracks.values where track.animation.tile(atMilliseconds: time) != track.animation.tile(atMilliseconds: frameTime) {
-            for chunk in track.chunks.keys { changed(chunk: chunk) }
+            for chunk in track.chunks.keys { changed(chunk: chunk, animation: true) }
         }
         frameTime = time
     }

@@ -34,6 +34,7 @@ final class LoomTilemapLayers: P2GameDrawing {
     var visible = SIMD4<Int32>(0, 0, -1, -1)
     var pendingChunks = false
     var resumeChunk = 0
+    var frames: LoomTilemapPicture.Frames<Any?>?
     var change = 0
 
     init() {
@@ -43,6 +44,7 @@ final class LoomTilemapLayers: P2GameDrawing {
     }
 
     func redraw() {
+        frames = nil
         for k in chunks.keys { chunks[k]?.change = 0 }
         change = 0
     }
@@ -223,14 +225,16 @@ extension LoomPhysicsPlugin {
         game.frame += 1
         LoomLayerTransaction.begin(animated: false)
         var draws = 0
+        let animated = !t.tracks.isEmpty
+        if !animated { layers.frames = nil }
         if range.x <= range.z && range.y <= range.w {
             for cy in Int(range.y)...Int(range.w) {
                 for cx in Int(range.x)...Int(range.z) {
                     let k = cy * columns + cx
                     var chunk = layers.chunks[k] ?? LoomTilemapLayers.Chunk(layer: makeChunkLayer(layout.chunkFrame(cx, cy)))
-                    if chunk.change != t.changes[k] {
+                    if !animated && chunk.change != t.changes[k] {
                         if k >= resume && draws < LoomGame2D.chunkDrawsPerFrame {
-                            chunk.layer.contents = renderChunk(t, cx, cy)
+                            chunk.layer.contents = renderChunk(t, cx, cy, at: t.frameTime)
                             chunk.change = t.changes[k]
                             draws += 1
                         } else {
@@ -245,6 +249,26 @@ extension LoomPhysicsPlugin {
                     chunk.lastSeen = game.frame
                     layers.chunks[k] = chunk
                 }
+            }
+        }
+        if animated {
+            let picture = LoomTilemapPicture(t, visible: visibleRect(), arts: [:])
+            let area = LoomPixelRect(x: 0, y: 0, width: picture.chunkWidth, height: picture.chunkHeight)
+            let parts = picture.chunks.map { LoomTilemapPicture.Part(chunk: $0.index, area: area, width: area.width, height: area.height) }
+            let batch = layers.frames ?? LoomTilemapPicture.Frames<Any?>()
+            layers.frames = batch
+            layers.pendingChunks = !batch.update(picture, parts: parts, loaded: 0) { index in
+                let chunk = picture.chunks[index]
+                return layers.chunks[chunk.index]?.change != chunk.change
+            } render: { snapshot, index in
+                let k = picture.chunks[index].index
+                return renderChunk(t, k % columns, k / columns, at: snapshot.frameTime)
+            } exchange: { index, image, current in
+                let chunk = picture.chunks[index], layer = layers.chunks[chunk.index]?.layer
+                let old = layer?.contents
+                layer?.contents = image
+                layers.chunks[chunk.index]?.change = current ? chunk.change : 0
+                return old
             }
         }
         for (k, chunk) in layers.chunks where chunk.attached && chunk.lastSeen != game.frame {
@@ -286,7 +310,7 @@ extension LoomPhysicsPlugin {
         return l
     }
 
-    func renderChunk(_ t: LoomGameRules2D.Tilemap, _ cx: Int, _ cy: Int) -> CGImage? {
+    func renderChunk(_ t: LoomGameRules2D.Tilemap, _ cx: Int, _ cy: Int, at time: Int) -> CGImage? {
         let n = LoomGame2D.chunkTiles
         let tw = t.map.tileWidth, th = t.map.tileHeight
         let w = n * tw, h = n * th
@@ -304,7 +328,7 @@ extension LoomPhysicsPlugin {
                     let x = cx * n + tx
                     guard x < layer.width else { break }
                     let gid = layer.gids[y * layer.width + x]
-                    guard gid != 0, let (k, local) = t.map.imageTile(for: gid, at: t.frameTime) else { continue }
+                    guard gid != 0, let (k, local) = t.map.imageTile(for: gid, at: time) else { continue }
                     let ts = t.map.tilesets[k]
                     guard k < t.atlasKeys.count, let img = crop(t.atlasKeys[k], ts, local) else { continue }
                     let rect = CGRect(x: tx * tw, y: h - (ty + 1) * th, width: ts.tileWidth, height: ts.tileHeight)

@@ -57,6 +57,7 @@ final class GamePictures {
     private var rasters: [Key: Raster] = [:]
     private var atlases: [String: LoomGamePixels] = [:]
     private var resume: [ObjectIdentifier: (turn: Int, part: Int)] = [:]
+    private var frames: [ObjectIdentifier: (turn: Int, batch: LoomTilemapPicture.Frames<Raster>)] = [:]
     private var isDrawn = false
     private(set) var drawn = 0
 
@@ -75,6 +76,7 @@ final class GamePictures {
 
     func finish(turn: Int) {
         defer { isDrawn = false }
+        if !frames.isEmpty { frames = frames.filter { $0.value.turn == turn } }
         if !resume.isEmpty { resume = resume.filter { $0.value.turn == turn } }
         guard isDrawn else {
             rasters.removeAll()
@@ -114,6 +116,7 @@ final class GamePictures {
     private func paint(_ map: LoomTilemapPicture, _ id: ObjectIdentifier, _ canvas: Canvas, turn: Int, visible: Area) -> Bool {
         isDrawn = true
         let start = resume.removeValue(forKey: id)?.part ?? 0
+        if map.animated { return animate(map, id, canvas, turn: turn, visible: visible) }
         var left = LoomTilemapPicture.chunkDrawsPerFrame, isDone = true, index = 0
         let sheets = map.atlases.map(pixels), loaded = sheets.count { $0 != nil }
         for chunk in map.chunks {
@@ -140,6 +143,42 @@ final class GamePictures {
             }
         }
         return isDone
+    }
+
+    private func animate(_ map: LoomTilemapPicture, _ id: ObjectIdentifier, _ canvas: Canvas, turn: Int, visible: Area) -> Bool {
+        let sheets = map.atlases.map(pixels), loaded = sheets.count { $0 != nil }
+        var regions: [LoomTilemapPicture.Part] = []
+        var items: [(key: Key, chunk: LoomTilemapPicture.Chunk, part: LoomPixelRect, place: Place)] = []
+        for chunk in map.chunks {
+            for (part, rect) in parts(of: chunk, map, canvas) {
+                guard let place = place(rect, canvas, visible: visible) else { continue }
+                regions.append(.init(chunk: chunk.index, area: part, width: place.width, height: place.height))
+                items.append((.tiles(map: id, chunk: chunk.index, part: part), chunk, part, place))
+            }
+        }
+        let batch = frames[id]?.batch ?? LoomTilemapPicture.Frames<Raster>()
+        let initial = frames[id] == nil && items.allSatisfy { rasters[$0.key] == nil }
+        frames[id] = (turn, batch)
+        let done = batch.update(map, parts: regions, loaded: loaded, immediate: initial || GlassHost.capturing) { i in
+            let item = items[i]
+            guard let raster = rasters[item.key] else { return true }
+            return raster.tiles != (item.chunk.change, loaded) || (raster.width, raster.height) != (item.place.width, item.place.height)
+        } render: { snapshot, i in
+            drawn += 1
+            let item = items[i], raster = Raster(), width = item.place.width, height = item.place.height
+            raster.show(snapshot.pixels(of: item.chunk, item.part, width: width, height: height, atlases: sheets), width: width, height: height)
+            return raster
+        } exchange: { i, raster, current in
+            let item = items[i]
+            raster.tiles = (current ? item.chunk.change : 0, loaded)
+            return rasters.updateValue(raster, forKey: item.key) ?? Raster()
+        }
+        for item in items {
+            guard let raster = rasters[item.key] else { continue }
+            raster.turn = turn
+            raster.paint(canvas, item.place.rect)
+        }
+        return done
     }
 
     private func parts(of chunk: LoomTilemapPicture.Chunk, _ map: LoomTilemapPicture, _ canvas: Canvas) -> [(LoomPixelRect, CGRect)] {

@@ -12,7 +12,7 @@ extension LoomPhysicsSimulation {
             game.rig.shake(max(0, min(1, args.finiteFloat(at: 0) ?? 0.5)))
         case "p2d.setTile":
             guard let x = args.finiteFloat(at: 0), let y = args.finiteFloat(at: 1), let gid = args.finiteFloat(at: 2), gid >= 0, gid < Float(1 << 28) else { return true }
-            setTile(CGPoint(x: CGFloat(x), y: CGFloat(y)), gid: UInt32(gid), layer: args.count > 3 ? args[3].asString : nil)
+            guard setTile(CGPoint(x: CGFloat(x), y: CGFloat(y)), gid: UInt32(gid), layer: args.count > 3 ? args[3].asString : nil) else { return true }
         default:
             return false
         }

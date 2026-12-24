@@ -143,14 +143,16 @@ extension LoomPhysicsSimulation {
         return nil
     }
 
-    func setTile(_ p: CGPoint, gid: UInt32, layer: String?) {
-        guard let hit = tilemapAt(p, layer: layer) else { return }
+    func setTile(_ p: CGPoint, gid: UInt32, layer: String?) -> Bool {
+        guard let hit = tilemapAt(p, layer: layer) else { return false }
         let i = hit.index
-        let old = game.tilemaps[i].map.layers[hit.layer].gid(hit.x, hit.y)
-        guard old != gid else { return }
+        let target = game.tilemaps[i].map.layers[hit.layer]
+        guard hit.x < target.width, hit.y < target.height else { return false }
+        let old = target.gid(hit.x, hit.y)
+        guard old != gid else { return false }
         let k = game.tilemaps[i].layout.chunk(ofTile: hit.x, hit.y)
-        guard game.tilemaps[i].dirty.indices.contains(k) else { return }
-        if game.tilemaps[i].draws(game.tilemaps[i].map.layers[hit.layer]) {
+        guard game.tilemaps[i].dirty.indices.contains(k) else { return false }
+        if game.tilemaps[i].draws(target) {
             game.tilemaps[i].untrack(old, chunk: k)
             if game.tilemaps[i].tracks.isEmpty { game.tilemaps[i].frameTime = game.tileMilliseconds }
             game.tilemaps[i].track(gid, chunk: k)
@@ -168,6 +170,7 @@ extension LoomPhysicsSimulation {
         }
         rebuildTileColliders(i)
         showTilemap(i)
+        return true
     }
 
     func path(from a: CGPoint, to b: CGPoint, diagonal: Bool) -> Value {

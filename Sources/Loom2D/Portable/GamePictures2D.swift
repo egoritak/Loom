@@ -74,13 +74,18 @@ public struct LoomTilemapPicture {
     public let chunkWidth: Int
     public let chunkHeight: Int
     private let map: LoomTilemap
-    private let frameTime: Int
+    var frameTime: Int
+    let edit: Int
+    let tracks: [UInt32: LoomGameRules2D.Tilemap.Track]
+    public var animated: Bool { !tracks.isEmpty }
     private let draw: Set<String>?
     private let columns: Int
 
     init(_ t: LoomGameRules2D.Tilemap, visible: CGRect, arts: [String: LoomPixelArt]) {
         let layout = t.layout, columns = layout.columns
         frameTime = t.frameTime
+        edit = t.lastEdit
+        tracks = t.tracks
         (map, draw, self.columns) = (t.map, t.draw, columns)
         (chunkWidth, chunkHeight) = (P2TileLayout.chunkTiles * t.map.tileWidth, P2TileLayout.chunkTiles * t.map.tileHeight)
         atlases = zip(t.atlasKeys, t.map.tilesets).map { LoomGameAtlas(key: $0, image: $1.image, art: arts[$0]) }

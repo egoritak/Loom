@@ -21,6 +21,23 @@ final class TiledAnimationTests: XCTestCase {
         XCTAssertEqual([0, 249, 250, 501, 999, 1000, 87_600].map { animation.tile(atMilliseconds: $0) }, [37, 37, 46, 55, 64, 37, 55])
     }
 
+    func testAnimatedAtlasesObserveRuntimeLayoutLimitsAtImport() throws {
+        func map(_ field: String, _ value: Int) -> String {
+            let columns = field == "columns" ? "" : #""columns":2,"#
+            return """
+            {"width":1,"height":1,"tilewidth":1,"tileheight":1,
+             "tilesets":[{"firstgid":1,"image":"atlas",\(columns)"\(field)":\(value),"tilecount":2,
+              "tiles":[{"id":0,"animation":[{"tileid":1,"duration":100},{"tileid":0,"duration":100}]}]}]}
+            """
+        }
+        for (name, limit) in [("columns", 4096), ("tilewidth", 1024), ("tileheight", 1024), ("margin", 1024), ("spacing", 1024)] {
+            XCTAssertNoThrow(try LoomTiled.parse(map(name, limit)))
+            XCTAssertThrowsError(try LoomTiled.parse(map(name, limit * 2))) { error in
+                XCTAssertTrue(String(describing: error).contains(name), "\(error)")
+            }
+        }
+    }
+
     func testRejectsMalformedFramesAndMissingAtlasCells() throws {
         func parse(_ animation: String) throws -> LoomTilemap {
             try LoomTiled.parse("""

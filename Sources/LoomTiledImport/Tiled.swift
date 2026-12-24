@@ -28,11 +28,41 @@ public enum LoomTiled {
         try parse(mapData(text), mapPath: mapPath, externalTilesets: externalTilesets)
     }
 
-    private static func parse(_ data: Data, resources: TiledResources?) throws -> LoomTilemap {
+    package static func parseForRuntime(_ text: String) throws -> LoomTilemap {
+        try parse(mapData(text), resources: nil, runtime: true)
+    }
+
+    private static func parse(_ data: Data, resources: TiledResources?, runtime: Bool = false) throws -> LoomTilemap {
         guard data.count <= maxBytes else { throw LoomTilemapError("map is \(data.count) bytes, limit \(maxBytes)") }
         let map = try jsonObject(data, name: "map")
         var parser = LoomTiledParser(resources: resources, remainingBytes: maxBytes - data.count)
-        return try parser.parseMap(map)
+        let parsed = try parser.parseMap(map)
+        if runtime || parser.remainingFrames < LoomTileAnimation.mapFrameLimit { try checkRuntimeLimits(parsed) }
+        return parsed
+    }
+
+    private static func checkRuntimeLimits(_ map: LoomTilemap) throws {
+        func check(_ name: String, _ value: Int, limit: Int = 1024) throws {
+            guard value <= limit else { throw LoomTilemapError("\(name) is \(value), limit \(limit)") }
+        }
+        try check("tilewidth", map.tileWidth)
+        try check("tileheight", map.tileHeight)
+        for tileset in map.tilesets {
+            let owner = "tileset at firstgid \(tileset.firstGid):"
+            let hasPolygons = tileset.tiles.values.contains { $0.collision == .slopeRight || $0.collision == .slopeLeft || $0.collision == .custom && !$0.shapes.isEmpty }
+            if !tileset.image.isEmpty || hasPolygons {
+                try check("\(owner) tilewidth", tileset.tileWidth)
+                try check("\(owner) tileheight", tileset.tileHeight)
+            }
+            if !tileset.image.isEmpty {
+                try check("\(owner) margin", tileset.margin)
+                try check("\(owner) spacing", tileset.spacing)
+                try check("\(owner) columns", tileset.columns, limit: 4096)
+            }
+            for (id, info) in tileset.tiles.sorted(by: { $0.key < $1.key }) where info.collision == .custom && info.shapes.count > 8 {
+                throw LoomTilemapError("\(owner) tile \(id) has \(info.shapes.count) collision shapes, limit 8")
+            }
+        }
     }
 
     static func jsonObject(_ data: Data, name: String) throws -> [String: Any] {
