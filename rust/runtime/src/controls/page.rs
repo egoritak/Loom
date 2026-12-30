@@ -170,7 +170,8 @@ fn kind(element: Element) -> Kind {
 
 #[derive(Default)]
 pub struct ControlPage {
-    pub(crate) pin_offset: f64,
+    pin_offset: f64,
+    root_pin: Option<(f64, PinPosition)>,
     pub(crate) lifted: crate::hashing::Set<u32>,
     host_pins: std::collections::HashMap<crate::identity::InstanceId, PinPosition>,
     host_pin_edges: Vec<(crate::identity::InstanceId, u32, u32)>,
@@ -1817,6 +1818,13 @@ impl ControlPage {
         Ok(())
     }
 
+    pub(crate) fn set_pin_offset(&mut self, offset: f64) {
+        self.pin_offset = offset;
+        if let Some((y, shift)) = self.root_pin {
+            self.nodes[0].frame.y = y + shift.screen(offset);
+        }
+    }
+
     pub(crate) fn position_pins(&mut self, session: &Session<'_>, page: &PageLayout, pins: std::collections::HashMap<crate::identity::InstanceId, PinPosition>) -> Result<()> {
         if self.host_pins == pins { return Ok(()) }
         let same_keys = self.host_pins.len() == pins.len()
@@ -1840,17 +1848,6 @@ impl ControlPage {
         self.pin_headers(session, page)
     }
 
-    pub(crate) fn original_pin_frame(&self, session: &Session<'_>, at: u32) -> Option<crate::model::Frame> {
-        let mut frame = self.translated_frame(at)?;
-        let mut next = Some(at);
-        while let Some(index) = next {
-            let instance = session.instances().get(index as usize)?;
-            frame.y -= self.host_pins.get(&instance.identity).map_or(0., |p| p.screen(self.pin_offset));
-            next = instance.parent;
-        }
-        Some(frame)
-    }
-
     fn pin_headers(&mut self, session: &Session<'_>, page: &PageLayout) -> Result<()> {
         for at in 0..self.lists.len() {
             let list = self.lists[at];
@@ -1867,6 +1864,12 @@ impl ControlPage {
         if !self.host_pins.is_empty() {
             for (at, instance) in session.instances().iter().enumerate() {
                 if let Some(&shift) = self.host_pins.get(&instance.identity) {
+                    if at == 0 && instance.parent.is_none() {
+                        let root = self.nodes.first_mut().ok_or(Error::InvalidReference)?;
+                        self.root_pin = Some((root.frame.y, shift));
+                        root.frame.y += shift.screen(self.pin_offset);
+                        continue;
+                    }
                     let child = at as u32;
                     let parent = self.nodes.get(child as usize).and_then(|n| n.parent).ok_or(Error::InvalidReference)?;
                     self.pin(child, Some(shift))?;
@@ -1878,6 +1881,7 @@ impl ControlPage {
     }
 
     fn unpin(&mut self) {
+        if let Some((y, _)) = self.root_pin.take() { self.nodes[0].frame.y = y; }
         self.host_pin_edges.clear();
         while let Some((parent, index)) = self.pins.pop() {
             let node = &mut self.nodes[parent as usize];

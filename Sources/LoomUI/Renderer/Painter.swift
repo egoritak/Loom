@@ -999,8 +999,7 @@ public final class Painter {
         let (shown, wakeUnlessCulled) = oldSide(e).map { ($0, nil) } ?? animated(e, deferringWake: leaf)
         var culled = false
         defer { if let wakeUnlessCulled, !culled { again(wakeUnlessCulled) } }
-        let swipe = swipes.swipe(e), pin = rowPins?.pose(of: e, at: time)
-        if pin?.moves == true { again(1.0 / 60) }
+        let swipe = swipes.swipe(e), pin = rowPins?.pose(of: e)
         if look.oneSided, (shown?.turn ?? Turn(e)).facesAway { return }
         let frame = shown?.frame ?? (canvas.isShifted && !look.isFractional ? canvas.snapped(e) : e.layerFrame), side = cubes.face(e), turned = side?.face.pose(frame)
         if let side, let turned {

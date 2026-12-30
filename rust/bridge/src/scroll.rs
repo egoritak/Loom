@@ -1135,14 +1135,7 @@ pub fn decision(target: f64, old: f64, animated: bool, duration: f64) -> ScrollD
     }
 }
 
-pub use loom_runtime::display::{PinBounds, PinLayer, PinPlacement};
-
-#[repr(C)]
-#[derive(Default)]
-pub struct PinRange {
-    pub first: usize,
-    pub end: usize,
-}
+pub use loom_runtime::display::{PinBounds, PinPlacement};
 
 #[cfg(test)]
 #[repr(C)]

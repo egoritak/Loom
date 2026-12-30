@@ -165,6 +165,11 @@ fn answer(id: u64, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) ->
 }
 
 impl LivePage {
+    fn with_pins(&self, (moving, due): (bool, f64)) -> (bool, f64) {
+        let (animating, rest) = self.pins.as_deref().map_or((false, f64::INFINITY), pins::Pins::schedule);
+        (moving || animating, due.min(rest))
+    }
+
     #[inline(never)]
     fn boxed(page: Box<Page<'static>>, surface: Surface, metrics: Measurements, library: std::sync::Arc<library::Library>) -> Box<Self> {
         Box::new(Self {
@@ -2174,9 +2179,7 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         let mut guard = handle.try_lock().ok()?;
         let live = guard.as_mut()?;
         let slides = live.page.slide_targets();
-        let (moving, due) = live.page.host_motion_schedule();
-        let (animating, rest) = live.pins.as_deref().map_or((false, f64::INFINITY), pins::Pins::schedule);
-        let (moving, due) = (moving || animating, due.min(rest));
+        let (moving, due) = live.with_pins(live.page.host_motion_schedule());
         let is_busy = live.page.shows_busy().ok()?;
         let rows = u8::from(live.page.is_reordering()) << 5;
         let snapshot = live.page.snapshot().ok()?;
@@ -2554,7 +2557,7 @@ pub fn page_wait(id: u64, host_time: f64, turns: bool) -> Option<f64> {
     if live.page.effect_needs_turn(crate::reels::effect_needs_turn) {
         return Some(0.);
     }
-    let (moving, due) = live.page.schedule_without(turns);
+    let (moving, due) = live.with_pins(live.page.schedule_without(turns));
     Some(if moving { 0. } else { (due + clock - host_time).max(0.) })
 }
 

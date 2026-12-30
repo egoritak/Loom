@@ -2228,7 +2228,7 @@ impl<'doc> Page<'doc> {
         self.sync_controls()?;
         let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
         view.position_pins(&self.session, &self.layout, plan.positions().collect())?;
-        view.pin_offset = plan.offset;
+        view.set_pin_offset(plan.offset);
         if self.layout.limits.draws_pins {
             let changed = self.layout.place_pins(&plan.local);
             let previous = self.layout.pin_scroll.as_deref();
@@ -2248,7 +2248,7 @@ impl<'doc> Page<'doc> {
         let previous = plan.offset;
         if !plan.slide(offset) { return false; }
         if previous != plan.offset {
-            if let Some(input) = &mut self.interaction { input.view.pin_offset = plan.offset; }
+            if let Some(input) = &mut self.interaction { input.view.set_pin_offset(plan.offset); }
             if self.layout.limits.draws_pins && plan.local.len() > plan.fixed.len() {
                 let y = plan.offset;
                 self.slide_pin_groups(y);
@@ -2271,7 +2271,7 @@ impl<'doc> Page<'doc> {
             self.host_changed = true;
         }
         let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
-        view.pin_offset = 0.;
+        view.set_pin_offset(0.);
         view.position_pins(&self.session, &self.layout, pins.into_iter().map(|(id, y)| (id, crate::display::PinPosition::Viewport(y))).collect())
     }
 
@@ -2396,11 +2396,6 @@ impl<'doc> Page<'doc> {
 
     pub fn shown_shader_frames(&self, id: crate::identity::InstanceId) -> u64 {
         self.display.drawing().map_or(0, |scene| scene.shown_shader_frames(id))
-    }
-
-    pub fn original_pin_frame(&mut self, at: u32) -> Result<Frame> {
-        self.sync_controls()?;
-        self.interaction.as_ref().and_then(|state| state.view.original_pin_frame(&self.session, at)).ok_or(Error::InvalidReference)
     }
 
     pub fn control_frame(&mut self, instance: u32) -> Result<crate::model::Frame> {
