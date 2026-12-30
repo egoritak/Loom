@@ -275,6 +275,7 @@ pub struct Page<'doc> {
     retries: bool,
     reports_edits: bool,
     host_changed: bool,
+    pin_readers: Option<row_pins::Readers>,
     told_offsets: Vec<(InstanceId, [f64; 2])>,
     pending_environment: bool,
     host_animation: Option<PendingAnimation>,
@@ -656,6 +657,7 @@ impl<'doc> Page<'doc> {
             retries: false,
             reports_edits: config.exits == Exits::Hosted,
             host_changed: config.deferred,
+            pin_readers: None,
             told_offsets: Vec::new(),
             pending_environment: false,
             host_animation: None,
@@ -1691,6 +1693,7 @@ impl<'doc> Page<'doc> {
         if self.effects.take_changed() {
             self.revision = self.revision.checked_add(1).ok_or(Error::Limit("revision"))?;
         }
+        if self.pin_readers.is_some() { self.publish_pin_rows(); }
         self.snapshot()
     }
 
