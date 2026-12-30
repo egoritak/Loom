@@ -5318,6 +5318,7 @@ pub mod effects;
 pub mod hosted;
 pub(crate) mod row_drag;
 
+pub mod row_pins;
 mod code_input;
 mod entry_input;
 mod find_input;
