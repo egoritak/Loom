@@ -5664,6 +5664,7 @@ pub mod effects;
 pub mod hosted;
 pub(crate) mod row_drag;
 
+pub mod row_pins;
 mod code_input;
 mod document_events;
 mod document_keys;
