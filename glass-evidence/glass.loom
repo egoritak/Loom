@@ -1,0 +1,20 @@
+ZStack(alignment: .topLeading) {
+    Rect().fill(.background).frame(width: 400, height: 300)
+    HStack(spacing: 0) {
+        for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] key i {
+            Rect().fill(.text).frame(width: 10, height: 130)
+            Rect().fill(.background).frame(width: 10, height: 130)
+        }
+    }.offset(x: 20, y: 20)
+    ZStack {
+        Rect().frame(width: 160, height: 90).cornerRadius(14).backdrop(blur: 14)
+    }.rotation3D(30, axis: "y", perspective: 280).offset(x: 30, y: 40)
+    ZStack {
+        ZStack {}.frame(width: 160, height: 90).glass(radius: 14)
+    }.rotation3D(30, axis: "y", perspective: 280).offset(x: 210, y: 40)
+    ZStack(alignment: .topLeading) {
+        Rect().fill("#368DFF").frame(width: 360, height: 6).offset(y: 6)
+        Rect().fill("#CB4F43").frame(width: 360, height: 12).offset(y: 28)
+        Rect().fill("#2AAA75").frame(width: 360, height: 6).offset(y: 80)
+    }.frame(width: 320, height: 92).glass(radius: 23, contentLensing: true).offset(x: 40, y: 180)
+}.frame(width: 400, height: 300)
